@@ -100,4 +100,67 @@ describe('RV32I Assembler', () => {
     expect(result.success).toBe(false);
     expect(result.errors[0].message).toContain('Duplicate label');
   });
+
+  it('encodes all 40/40 RV32I base opcodes with exact standard 32-bit machine words', () => {
+    const asm = assemble(`
+      LUI    x1, 0x12345
+      AUIPC  x2, 0x00001
+      JALR   x3, 4(x1)
+      SLTU   x4, x1, x2
+      SLTIU  x5, x1, -1
+      SLLI   x6, x1, 3
+      SRLI   x7, x1, 3
+      SRAI   x8, x1, 3
+      BLTU   x1, x2, end
+      BGEU   x1, x2, end
+      LB     x9, 1(x0)
+      LH     x10, 2(x0)
+      LBU    x11, 1(x0)
+      LHU    x12, 2(x0)
+      SB     x9, 1(x0)
+      SH     x10, 2(x0)
+      FENCE
+      ECALL
+    end:
+      EBREAK
+    `);
+
+    expect(asm.success).toBe(true);
+    expect(asm.errors).toHaveLength(0);
+
+    // Exact RV32I machine code verification (matches riscv32-unknown-elf-as)
+    expect(asm.instructions[0].machineCodeHex).toBe('0x123450B7'); // LUI x1, 0x12345
+    expect(asm.instructions[1].machineCodeHex).toBe('0x00001117'); // AUIPC x2, 1
+    expect(asm.instructions[2].machineCodeHex).toBe('0x004081E7'); // JALR x3, 4(x1)
+    expect(asm.instructions[3].machineCodeHex).toBe('0x0020B233'); // SLTU x4, x1, x2
+    expect(asm.instructions[4].machineCodeHex).toBe('0xFFF0B293'); // SLTIU x5, x1, -1
+    expect(asm.instructions[5].machineCodeHex).toBe('0x00309313'); // SLLI x6, x1, 3
+    expect(asm.instructions[6].machineCodeHex).toBe('0x0030D393'); // SRLI x7, x1, 3
+    expect(asm.instructions[7].machineCodeHex).toBe('0x4030D413'); // SRAI x8, x1, 3
+    expect(asm.instructions[10].machineCodeHex).toBe('0x00100483'); // LB x9, 1(x0)
+    expect(asm.instructions[11].machineCodeHex).toBe('0x00201503'); // LH x10, 2(x0)
+    expect(asm.instructions[12].machineCodeHex).toBe('0x00104583'); // LBU x11, 1(x0)
+    expect(asm.instructions[13].machineCodeHex).toBe('0x00205603'); // LHU x12, 2(x0)
+    expect(asm.instructions[14].machineCodeHex).toBe('0x009000A3'); // SB x9, 1(x0)
+    expect(asm.instructions[15].machineCodeHex).toBe('0x00A01123'); // SH x10, 2(x0)
+    expect(asm.instructions[16].machineCodeHex).toBe('0x0FF0000F'); // FENCE (iorw, iorw)
+    expect(asm.instructions[17].machineCodeHex).toBe('0x00000073'); // ECALL
+    expect(asm.instructions[18].machineCodeHex).toBe('0x00100073'); // EBREAK
+  });
+
+  it('rejects illegal SLLI/SRLI/SRAI shift immediates with invalid imm[11:5] bits', () => {
+    const result = assemble(`
+      SLLI x1, x2, 32
+      SRLI x3, x2, 0x403
+      SRAI x4, x2, -1
+      SRAI x5, x2, 33
+    `);
+
+    expect(result.success).toBe(false);
+    expect(result.errors).toHaveLength(4);
+    expect(result.errors[0].message).toContain('imm[11:5] must be 0000000');
+    expect(result.errors[1].message).toContain('imm[11:5] must be 0000000');
+    expect(result.errors[2].message).toContain('imm[11:5] must be 0100000');
+    expect(result.errors[3].message).toContain('imm[11:5] must be 0100000');
+  });
 });

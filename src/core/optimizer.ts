@@ -374,8 +374,8 @@ export function optimizeAssembly(
     const leadingMatch = /^(\s*)/.exec(tok.text);
     const indent = tok.labelPrefix ? '    ' : (leadingMatch?.[1] ?? '');
 
-    if (inst.isBranch || inst.isJump) {
-      flushBlock(inst);
+    if (inst.isBranch || inst.isJump || inst.isFence || inst.isSystemHalt) {
+      flushBlock(inst.isBranch || inst.isJump ? inst : null);
       outputLines.push(formatInstructionLine(inst, indent));
     } else {
       currentBlock.push({

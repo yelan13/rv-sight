@@ -5,15 +5,28 @@ export type RTypeOpcode =
   | 'OR'
   | 'XOR'
   | 'SLT'
+  | 'SLTU'
   | 'SLL'
   | 'SRL'
   | 'SRA';
 
-export type ITypeAluOpcode = 'ADDI' | 'ANDI' | 'ORI' | 'XORI' | 'SLTI';
-export type LoadOpcode = 'LW';
-export type StoreOpcode = 'SW';
-export type BranchOpcode = 'BEQ' | 'BNE' | 'BLT' | 'BGE';
-export type JumpOpcode = 'JAL';
+export type ITypeAluOpcode =
+  | 'ADDI'
+  | 'SLTI'
+  | 'SLTIU'
+  | 'XORI'
+  | 'ORI'
+  | 'ANDI'
+  | 'SLLI'
+  | 'SRLI'
+  | 'SRAI';
+
+export type LoadOpcode = 'LB' | 'LH' | 'LW' | 'LBU' | 'LHU';
+export type StoreOpcode = 'SB' | 'SH' | 'SW';
+export type BranchOpcode = 'BEQ' | 'BNE' | 'BLT' | 'BGE' | 'BLTU' | 'BGEU';
+export type JumpOpcode = 'JAL' | 'JALR';
+export type UTypeOpcode = 'LUI' | 'AUIPC';
+export type SystemOpcode = 'FENCE' | 'ECALL' | 'EBREAK';
 export type PseudoOpcode = 'NOP';
 
 export type Opcode =
@@ -23,9 +36,13 @@ export type Opcode =
   | StoreOpcode
   | BranchOpcode
   | JumpOpcode
+  | UTypeOpcode
+  | SystemOpcode
   | PseudoOpcode;
 
-export type InstructionFormat = 'R' | 'I' | 'S' | 'B' | 'J';
+export type InstructionFormat = 'R' | 'I' | 'S' | 'B' | 'U' | 'J';
+
+export type HaltReason = 'ECALL' | 'EBREAK';
 
 export interface ParsedInstruction {
   /** 0-based index in instruction memory */
@@ -43,7 +60,7 @@ export interface ParsedInstruction {
   rd: number | null;
   rs1: number | null;
   rs2: number | null;
-  /** Signed 32-bit immediate (or signed byte offset for branches/JAL) */
+  /** Signed 32-bit immediate (or byte offset for branches/JAL, shifted U-imm for LUI/AUIPC) */
   imm: number;
   targetLabel?: string;
   targetPc?: number;
@@ -55,9 +72,15 @@ export interface ParsedInstruction {
   writesRd: boolean;
   memRead: boolean;
   memWrite: boolean;
+  /** Memory access width in bytes (0 for non-memory ops, 1/2/4 for byte/half/word) */
+  memWidth: 0 | 1 | 2 | 4;
+  /** Whether a load sign-extends (LB/LH/LW) vs zero-extends (LBU/LHU) */
+  memSigned: boolean;
   isBranch: boolean;
   isJump: boolean;
   isNop: boolean;
+  isFence: boolean;
+  isSystemHalt: boolean;
   comment?: string;
 }
 
@@ -99,7 +122,8 @@ export type HazardType =
   | 'RAW_STALL'
   | 'LOAD_USE_STALL'
   | 'DATA_FORWARDING'
-  | 'CONTROL_FLUSH';
+  | 'CONTROL_FLUSH'
+  | 'SYSTEM_HALT';
 
 export interface HazardEvent {
   id: string;
@@ -141,6 +165,8 @@ export interface CycleSnapshot {
   hazards: HazardEvent[];
   stalled: boolean;
   flushed: boolean;
+  halted?: boolean;
+  haltReason?: HaltReason | null;
   registers: number[];
   changedRegisters: number[];
   memory: Record<number, number>;
@@ -164,6 +190,8 @@ export interface SimulationTrace {
   finalMetrics: SimulationMetrics;
   completed: boolean;
   hitCycleLimit: boolean;
+  haltReason?: HaltReason | null;
+  haltDetail?: string | null;
   forwardingEnabled: boolean;
 }
 

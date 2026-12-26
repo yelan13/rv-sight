@@ -60,15 +60,21 @@ function getStructuredHazardBreakdown(
         tip: 'Reduce loop branch frequency via loop unrolling or place setup instructions outside the loop body.',
       };
     case 'DATA_FORWARDING': {
-      const isLoadProducer = event.producerText?.trim().toUpperCase().startsWith('LW ') ?? false;
+      const isLoadProducer = /^(LB|LH|LW|LBU|LHU)\s/i.test(event.producerText?.trim() ?? '');
       return {
         cause: `${event.consumerText ?? 'Consumer'} depends on ${regLabel} produced by ${event.producerText ?? 'earlier instruction'} still in the pipeline.`,
         action: event.explanation,
         tip: isLoadProducer
-          ? 'Supplies the loaded word via MEM→EX bypass (following a 1-cycle Load-Use stall or an intervening op). Use Auto-Schedule to hide LW latency with zero stalls.'
+          ? 'Supplies the loaded value via MEM→EX bypass (following a 1-cycle Load-Use stall or an intervening op). Use Auto-Schedule to hide load latency with zero stalls.'
           : 'Resolved purely in hardware with 0 stall cycles—no code change required.',
       };
     }
+    case 'SYSTEM_HALT':
+      return {
+        cause: `${event.producerText ?? 'ECALL/EBREAK'} executed a clean system halt in the EX stage.`,
+        action: event.explanation,
+        tip: 'Execution stopped deterministically after draining older instructions; younger speculative instructions were flushed.',
+      };
   }
 }
 

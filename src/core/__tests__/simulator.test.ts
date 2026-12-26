@@ -242,4 +242,107 @@ describe('RV32I 5-Stage Pipeline Simulator', () => {
     expect(trace.finalMetrics.stallCycles).toBe(0);
     expect(trace.finalMetrics.flushEvents).toBe(1);
   });
+
+  it('executes SLT vs SLTU, SLTIU sign-extended unsigned compare, SLLI/SRLI/SRAI, and BLTU/BGEU accurately', () => {
+    const asm = assemble(`
+      ADDI  x1, x0, -1       # 0xFFFFFFFF (signed -1, unsigned 4294967295)
+      ADDI  x2, x0, 1        # 0x00000001
+      SLT   x3, x1, x2       # signed: -1 < 1 -> 1
+      SLTU  x4, x1, x2       # unsigned: 0xFFFFFFFF < 1 -> 0
+      SLTU  x5, x2, x1       # unsigned: 1 < 0xFFFFFFFF -> 1
+      SLTIU x6, x2, -1       # sign-ext(-1)=0xFFFFFFFF -> unsigned 1 < 0xFFFFFFFF -> 1
+      SLTIU x7, x1, -1       # unsigned 0xFFFFFFFF < 0xFFFFFFFF -> 0
+      SLTIU x8, x0, 1        # unsigned 0 < 1 -> 1 (SEQZ idiom)
+      ADDI  x9, x0, -16      # 0xFFFFFFF0
+      SLLI  x10, x2, 4       # 1 << 4 = 16
+      SRLI  x11, x9, 2       # 0xFFFFFFF0 >>> 2 = 0x3FFFFFFC
+      SRAI  x12, x9, 2       # -16 >> 2 = -4
+      BLTU  x1, x2, fail     # unsigned 0xFFFFFFFF < 1 -> NOT TAKEN
+      BGEU  x1, x2, pass     # unsigned 0xFFFFFFFF >= 1 -> TAKEN
+    fail:
+      ADDI  x13, x0, 999     # must be flushed/skipped
+    pass:
+      ADDI  x14, x0, 77
+    `);
+    expect(asm.success).toBe(true);
+
+    const fwdOn = simulatePipeline(asm.instructions, { forwardingEnabled: true });
+    const fwdOff = simulatePipeline(asm.instructions, { forwardingEnabled: false });
+
+    expect(fwdOn.completed).toBe(true);
+    expect(fwdOn.finalRegisters).toEqual(fwdOff.finalRegisters);
+    expect(fwdOn.finalRegisters[3]).toBe(1);
+    expect(fwdOn.finalRegisters[4]).toBe(0);
+    expect(fwdOn.finalRegisters[5]).toBe(1);
+    expect(fwdOn.finalRegisters[6]).toBe(1);
+    expect(fwdOn.finalRegisters[7]).toBe(0);
+    expect(fwdOn.finalRegisters[8]).toBe(1);
+    expect(fwdOn.finalRegisters[10]).toBe(16);
+    expect(fwdOn.finalRegisters[11]).toBe(0x3ffffffc);
+    expect(fwdOn.finalRegisters[12]).toBe(-4);
+    expect(fwdOn.finalRegisters[13]).toBe(0);
+    expect(fwdOn.finalRegisters[14]).toBe(77);
+  });
+
+  it('executes LUI (low 12 bits cleared), AUIPC (pc + imm<<12), and JALR (clears LSB of target)', () => {
+    const asm = assemble(`
+      LUI   x1, 0x12345      # PC=0x00: x1 = 0x12345000 (low 12 bits zero)
+      AUIPC x2, 0x00002      # PC=0x04: x2 = 0x00002004
+      ADDI  x3, x0, 21       # PC=0x08: odd address 21 (0x15); JALR with offset 0 clears LSB -> 20 (0x14)
+      JALR  x4, 0(x3)        # PC=0x0C: link x4 = 0x10 (16), target = (21 + 0) & ~1 = 20 (0x14 = idx 5)
+      ADDI  x5, x0, 999      # PC=0x10 (idx 4): MUST BE FLUSHED
+      ADDI  x6, x0, 55       # PC=0x14 (idx 5): JALR lands here!
+    `);
+    expect(asm.success).toBe(true);
+
+    const fwdOn = simulatePipeline(asm.instructions, { forwardingEnabled: true });
+    const fwdOff = simulatePipeline(asm.instructions, { forwardingEnabled: false });
+
+    expect(fwdOn.completed).toBe(true);
+    expect(fwdOn.finalRegisters).toEqual(fwdOff.finalRegisters);
+    expect(fwdOn.finalRegisters[1]).toBe(0x12345000);
+    expect(fwdOn.finalRegisters[1] & 0xfff).toBe(0);
+    expect(fwdOn.finalRegisters[2]).toBe(0x00002004);
+    expect(fwdOn.finalRegisters[4]).toBe(0x10);
+    expect(fwdOn.finalRegisters[5]).toBe(0); // Flushed
+    expect(fwdOn.finalRegisters[6]).toBe(55);
+  });
+
+  it('executes FENCE as NOP and halts cleanly on ECALL and EBREAK with completed=true', () => {
+    const ecallAsm = assemble(`
+      ADDI  x1, x0, 12
+      FENCE rw, rw
+      ADDI  x2, x1, 8        # x2 = 20
+      ECALL                  # Clean halt!
+      ADDI  x3, x0, 999      # Must NOT execute
+      ADDI  x4, x0, 888      # Must NOT execute
+    `);
+    expect(ecallAsm.success).toBe(true);
+
+    const ecallOn = simulatePipeline(ecallAsm.instructions, { forwardingEnabled: true });
+    const ecallOff = simulatePipeline(ecallAsm.instructions, { forwardingEnabled: false });
+
+    expect(ecallOn.completed).toBe(true);
+    expect(ecallOn.hitCycleLimit).toBe(false);
+    expect(ecallOn.haltReason).toBe('ECALL');
+    expect(ecallOn.haltDetail).toContain('ECALL');
+    expect(ecallOn.finalRegisters).toEqual(ecallOff.finalRegisters);
+    expect(ecallOn.finalRegisters[1]).toBe(12);
+    expect(ecallOn.finalRegisters[2]).toBe(20);
+    expect(ecallOn.finalRegisters[3]).toBe(0);
+    expect(ecallOn.finalRegisters[4]).toBe(0);
+    expect(ecallOn.finalMetrics.instructionsRetired).toBe(4); // ADDI, FENCE, ADDI, ECALL
+
+    const ebreakAsm = assemble(`
+      ADDI   x1, x0, 7
+      EBREAK
+      ADDI   x2, x0, 42
+    `);
+    expect(ebreakAsm.success).toBe(true);
+    const ebreakTrace = simulatePipeline(ebreakAsm.instructions, { forwardingEnabled: true });
+    expect(ebreakTrace.completed).toBe(true);
+    expect(ebreakTrace.haltReason).toBe('EBREAK');
+    expect(ebreakTrace.finalRegisters[1]).toBe(7);
+    expect(ebreakTrace.finalRegisters[2]).toBe(0);
+  });
 });

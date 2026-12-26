@@ -71,6 +71,8 @@ const EMPTY_TRACE: SimulationTrace = {
   },
   completed: true,
   hitCycleLimit: false,
+  haltReason: null,
+  haltDetail: null,
   forwardingEnabled: true,
 };
 

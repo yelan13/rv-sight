@@ -102,6 +102,13 @@ function getCycleStatusBanner(
       toneClass: 'bg-slate-800/80 text-slate-400',
     };
   }
+  const haltHazard = snapshot.hazards.find((h) => h.type === 'SYSTEM_HALT');
+  if (haltHazard) {
+    return {
+      text: `${haltHazard.title}: stopped fetch and draining older pipeline stages cleanly.`,
+      toneClass: 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/35',
+    };
+  }
   if (snapshot.flushed) {
     const branchHazard = snapshot.hazards.find((h) => h.type === 'CONTROL_FLUSH');
     return {

@@ -1,6 +1,7 @@
 import type {
   CycleSnapshot,
   ForwardingPath,
+  HaltReason,
   HazardEvent,
   ParsedInstruction,
   PipelineStage,
@@ -107,7 +108,13 @@ function executeAluAndBranch(
   inst: ParsedInstruction,
   rs1Val: number,
   rs2Val: number,
-): { aluResult: number; storeData: number; branchTaken: boolean; branchTarget: number } {
+): {
+  aluResult: number;
+  storeData: number;
+  branchTaken: boolean;
+  branchTarget: number;
+  systemHalt: boolean;
+} {
   const a = rs1Val | 0;
   const b = rs2Val | 0;
   const imm = inst.imm | 0;
@@ -116,6 +123,7 @@ function executeAluAndBranch(
   let storeData = b;
   let branchTaken = false;
   let branchTarget = 0;
+  let systemHalt = false;
 
   switch (inst.opcode) {
     case 'ADD':
@@ -135,6 +143,9 @@ function executeAluAndBranch(
       break;
     case 'SLT':
       aluResult = a < b ? 1 : 0;
+      break;
+    case 'SLTU':
+      aluResult = (a >>> 0) < (b >>> 0) ? 1 : 0;
       break;
     case 'SLL':
       aluResult = (a << (b & 0x1f)) | 0;
@@ -160,9 +171,35 @@ function executeAluAndBranch(
     case 'SLTI':
       aluResult = a < imm ? 1 : 0;
       break;
+    case 'SLTIU':
+      // RV32I spec: sign-extend 12-bit immediate to 32-bit, then compare as unsigned
+      aluResult = (a >>> 0) < (imm >>> 0) ? 1 : 0;
+      break;
+    case 'SLLI':
+      aluResult = (a << (imm & 0x1f)) | 0;
+      break;
+    case 'SRLI':
+      aluResult = (a >>> (imm & 0x1f)) | 0;
+      break;
+    case 'SRAI':
+      aluResult = (a >> (imm & 0x1f)) | 0;
+      break;
+    case 'LUI':
+      // U-type: low 12 bits guaranteed zero
+      aluResult = (imm & ~0xfff) | 0;
+      break;
+    case 'AUIPC':
+      aluResult = (inst.pc + (imm & ~0xfff)) | 0;
+      break;
+    case 'LB':
+    case 'LH':
     case 'LW':
+    case 'LBU':
+    case 'LHU':
       aluResult = (a + imm) | 0;
       break;
+    case 'SB':
+    case 'SH':
     case 'SW':
       aluResult = (a + imm) | 0;
       storeData = b;
@@ -183,17 +220,37 @@ function executeAluAndBranch(
       branchTaken = a >= b;
       branchTarget = inst.targetPc ?? ((inst.pc + imm) | 0);
       break;
+    case 'BLTU':
+      branchTaken = (a >>> 0) < (b >>> 0);
+      branchTarget = inst.targetPc ?? ((inst.pc + imm) | 0);
+      break;
+    case 'BGEU':
+      branchTaken = (a >>> 0) >= (b >>> 0);
+      branchTarget = inst.targetPc ?? ((inst.pc + imm) | 0);
+      break;
     case 'JAL':
       aluResult = (inst.pc + 4) | 0;
       branchTaken = true;
       branchTarget = inst.targetPc ?? ((inst.pc + imm) | 0);
       break;
+    case 'JALR':
+      aluResult = (inst.pc + 4) | 0;
+      branchTaken = true;
+      // RV32I spec: clear least-significant bit of computed target address
+      branchTarget = ((a + imm) & ~1) | 0;
+      break;
+    case 'FENCE':
     case 'NOP':
       aluResult = 0;
       break;
+    case 'ECALL':
+    case 'EBREAK':
+      aluResult = 0;
+      systemHalt = true;
+      break;
   }
 
-  return { aluResult, storeData, branchTaken, branchTarget };
+  return { aluResult, storeData, branchTaken, branchTarget, systemHalt };
 }
 
 function makeSlot(
@@ -266,6 +323,9 @@ export function simulatePipeline(
   let squashedInstructions = 0;
   let forwardingCount = 0;
   let hazardSeq = 1;
+  let fetchHalted = false;
+  let haltReason: HaltReason | null = null;
+  let haltDetail: string | null = null;
 
   const isPcInBounds = (addr: number): boolean =>
     addr >= 0 && addr % 4 === 0 && addr / 4 < instructions.length;
@@ -277,7 +337,7 @@ export function simulatePipeline(
     if (instructions.length === 0) {
       break;
     }
-    if (cycle > 0 && !isPcInBounds(pc) && isPipelineEmpty()) {
+    if (cycle > 0 && (fetchHalted || !isPcInBounds(pc)) && isPipelineEmpty()) {
       break;
     }
 
@@ -297,6 +357,8 @@ export function simulatePipeline(
         regs[wbInst.rd] = memWb.writeValue | 0;
         changedRegisters.push(wbInst.rd);
         wbDetail = `${formatRegister(wbInst.rd)} <- ${regs[wbInst.rd]}`;
+      } else if (wbInst.isSystemHalt) {
+        wbDetail = `Halted (${wbInst.opcode})`;
       } else {
         wbDetail = wbInst.memWrite ? 'Store Complete' : 'Retired';
       }
@@ -336,6 +398,8 @@ export function simulatePipeline(
         memory[wordAddr] = exMem.storeData | 0;
         changedMemoryAddresses.push(wordAddr);
         memDetail = `Write [${formatHex32(wordAddr)}] <- ${exMem.storeData | 0}`;
+      } else if (memInst.isSystemHalt) {
+        memDetail = `Drain (${memInst.opcode})`;
       } else {
         memDetail = memInst.writesRd ? `Pass ${writeValue}` : 'Pass-through';
       }
@@ -379,6 +443,7 @@ export function simulatePipeline(
     let exDetail: string | undefined;
     let branchTaken = false;
     let branchTarget = 0;
+    let systemHaltTriggered = false;
 
     if (idEx.valid && idEx.inst) {
       const exInst = idEx.inst;
@@ -452,7 +517,7 @@ export function simulatePipeline(
           }
         }
 
-        // Resolve forwarding for rs2 (covers R-type, Branches, and SW store data!)
+        // Resolve forwarding for rs2 (covers R-type, Branches, and SB/SH/SW store data!)
         if (exInst.readsRs2 && exInst.rs2 !== null && exInst.rs2 !== 0) {
           if (
             exMem.valid &&
@@ -472,7 +537,9 @@ export function simulatePipeline(
             };
             currentCycleForwards.push(fwd);
             forwardingCount++;
-            const role = exInst.memWrite ? 'SW store-data operand rs2' : 'EX operand rs2';
+            const role = exInst.memWrite
+              ? `${exInst.opcode} store-data operand rs2`
+              : 'EX operand rs2';
             currentCycleHazards.push({
               id: `hz-${hazardSeq++}`,
               cycle,
@@ -503,7 +570,9 @@ export function simulatePipeline(
             };
             currentCycleForwards.push(fwd);
             forwardingCount++;
-            const role = exInst.memWrite ? 'SW store-data operand rs2' : 'EX operand rs2';
+            const role = exInst.memWrite
+              ? `${exInst.opcode} store-data operand rs2`
+              : 'EX operand rs2';
             currentCycleHazards.push({
               id: `hz-${hazardSeq++}`,
               cycle,
@@ -524,15 +593,20 @@ export function simulatePipeline(
       const exec = executeAluAndBranch(exInst, effRs1, effRs2);
       branchTaken = exec.branchTaken;
       branchTarget = exec.branchTarget;
+      systemHaltTriggered = exec.systemHalt;
 
-      if (exInst.isBranch) {
+      if (exInst.isSystemHalt) {
+        exDetail = `HALT (${exInst.opcode})`;
+      } else if (exInst.isFence) {
+        exDetail = 'FENCE (NOP)';
+      } else if (exInst.isBranch) {
         exDetail = branchTaken
           ? `TAKEN → ${exInst.targetLabel ?? formatHex32(branchTarget)}`
           : 'Not Taken';
       } else if (exInst.isJump) {
         exDetail = `JUMP → ${exInst.targetLabel ?? formatHex32(branchTarget)}`;
       } else if (exInst.memRead || exInst.memWrite) {
-        exDetail = `Addr = ${formatHex32(normalizeWordAddress(exec.aluResult))}`;
+        exDetail = `Addr = ${formatHex32(exec.aluResult)}`;
       } else if (exInst.isNop) {
         exDetail = 'NOP';
       } else {
@@ -566,7 +640,7 @@ export function simulatePipeline(
     const exSlot = makeSlot('EX', idEx.status, idEx.inst, idEx.instanceId, idEx.pc, exDetail);
 
     // =========================================================================
-    // 4. HAZARD DETECTION & CONTROL RESOLUTION (ID + IF STAGES)
+    // 4. HAZARD DETECTION, SYSTEM HALT & CONTROL RESOLUTION (ID + IF STAGES)
     // =========================================================================
     let stalled = false;
     let flushed = false;
@@ -576,7 +650,79 @@ export function simulatePipeline(
     let idSlot: StageSlot;
     let ifSlot: StageSlot;
 
-    if (branchTaken && idEx.inst) {
+    if (systemHaltTriggered && idEx.inst) {
+      // ECALL/EBREAK halts fetch cleanly and flushes younger speculative ops in IF & ID
+      fetchHalted = true;
+      haltReason = idEx.inst.opcode === 'EBREAK' ? 'EBREAK' : 'ECALL';
+      haltDetail = `Execution halted cleanly by ${haltReason} at PC ${formatHex32(idEx.inst.pc)} (Cycle ${cycle}).`;
+
+      const squashedList: string[] = [];
+
+      if (ifId.valid && ifId.inst) {
+        flushed = true;
+        squashedInstructions++;
+        squashedList.push(ifId.inst.display);
+        if (ifId.instanceId !== null) {
+          const row = timelineMap.get(ifId.instanceId);
+          if (row) {
+            row.cells[cycle] = 'FLUSH';
+          }
+        }
+      }
+
+      let fetchedWrongInst: ParsedInstruction | null = null;
+      let fetchedWrongInstanceId: number | null = null;
+      if (isPcInBounds(pc)) {
+        flushed = true;
+        fetchedWrongInst = instructions[pc / 4];
+        fetchedWrongInstanceId = nextInstanceId++;
+        squashedInstructions++;
+        squashedList.push(fetchedWrongInst.display);
+        const flushedRow: TimelineRow = {
+          instanceId: fetchedWrongInstanceId,
+          instruction: fetchedWrongInst,
+          fetchCycle: cycle,
+          cells: { [cycle]: 'FLUSH' },
+        };
+        timeline.push(flushedRow);
+        timelineMap.set(fetchedWrongInstanceId, flushedRow);
+      }
+
+      idSlot = makeSlot(
+        'ID',
+        ifId.valid ? 'FLUSH' : 'EMPTY',
+        ifId.inst,
+        ifId.instanceId,
+        ifId.pc,
+        ifId.valid ? `FLUSHED (${haltReason})` : undefined,
+      );
+      ifSlot = makeSlot(
+        'IF',
+        fetchedWrongInst ? 'FLUSH' : 'EMPTY',
+        fetchedWrongInst,
+        fetchedWrongInstanceId,
+        fetchedWrongInst ? pc : null,
+        fetchedWrongInst ? `FLUSHED (${haltReason})` : 'Halted',
+      );
+
+      nextIdEx = emptyIdEx(ifId.valid ? 'FLUSH' : 'EMPTY');
+      nextIfId = emptyIfId(fetchedWrongInst ? 'FLUSH' : 'EMPTY');
+      nextPc = pc;
+
+      currentCycleHazards.push({
+        id: `hz-${hazardSeq++}`,
+        cycle,
+        type: 'SYSTEM_HALT',
+        producerLine: idEx.inst.line,
+        producerText: idEx.inst.display,
+        title: `Program Halted (${haltReason})`,
+        explanation:
+          squashedList.length > 0
+            ? `${haltReason} reached EX at PC ${formatHex32(idEx.inst.pc)}. Stopped instruction fetch, flushed ${squashedList.length} younger speculative op(s) [${squashedList.join('; ')}], and drained older instructions cleanly.`
+            : `${haltReason} reached EX at PC ${formatHex32(idEx.inst.pc)}. Stopped instruction fetch and drained remaining pipeline stages cleanly.`,
+        severity: 'warning',
+      });
+    } else if (branchTaken && idEx.inst) {
       // Control hazard takes precedence over ID data hazards: squash wrong-path IF & ID ops
       flushed = true;
       flushEvents++;
@@ -596,7 +742,7 @@ export function simulatePipeline(
 
       let fetchedWrongInst: ParsedInstruction | null = null;
       let fetchedWrongInstanceId: number | null = null;
-      if (isPcInBounds(pc)) {
+      if (!fetchHalted && isPcInBounds(pc)) {
         fetchedWrongInst = instructions[pc / 4];
         fetchedWrongInstanceId = nextInstanceId++;
         squashedInstructions++;
@@ -675,9 +821,9 @@ export function simulatePipeline(
           ) {
             stalled = true;
             const conflictReg = idEx.inst.rd;
-            const isSwData = idInst.memWrite && idInst.rs2 === conflictReg;
-            const usageNote = isSwData
-              ? `to store into memory via SW`
+            const isStoreData = idInst.memWrite && idInst.rs2 === conflictReg;
+            const usageNote = isStoreData
+              ? `to store into memory via ${idInst.opcode}`
               : `as an EX input`;
 
             currentCycleHazards.push({
@@ -767,7 +913,7 @@ export function simulatePipeline(
           'STALLED (RAW Wait)',
         );
 
-        const heldInst = isPcInBounds(pc) ? instructions[pc / 4] : null;
+        const heldInst = !fetchHalted && isPcInBounds(pc) ? instructions[pc / 4] : null;
         ifSlot = makeSlot(
           'IF',
           heldInst ? 'BUBBLE' : 'EMPTY',
@@ -829,7 +975,7 @@ export function simulatePipeline(
         }
 
         // Normal IF stage progression
-        if (isPcInBounds(pc)) {
+        if (!fetchHalted && isPcInBounds(pc)) {
           const fetchedInst = instructions[pc / 4];
           const instanceId = nextInstanceId++;
           const newRow: TimelineRow = {
@@ -859,7 +1005,14 @@ export function simulatePipeline(
           nextPc = (pc + 4) | 0;
         } else {
           nextIfId = emptyIfId('EMPTY');
-          ifSlot = makeSlot('IF', 'EMPTY', null, null, null);
+          ifSlot = makeSlot(
+            'IF',
+            'EMPTY',
+            null,
+            null,
+            null,
+            fetchHalted ? `Halted (${haltReason})` : undefined,
+          );
           nextPc = pc;
         }
       }
@@ -891,6 +1044,8 @@ export function simulatePipeline(
       hazards: currentCycleHazards,
       stalled,
       flushed,
+      halted: fetchHalted,
+      haltReason,
       registers: [...regs],
       changedRegisters,
       memory: { ...memory },
@@ -906,7 +1061,8 @@ export function simulatePipeline(
     memWb = nextMemWb;
   }
 
-  const completed = instructions.length === 0 || (!isPcInBounds(pc) && isPipelineEmpty());
+  const completed =
+    instructions.length === 0 || ((fetchHalted || !isPcInBounds(pc)) && isPipelineEmpty());
   const hitCycleLimit = !completed && cycle >= maxCycles;
 
   const finalMetrics: SimulationMetrics =
@@ -931,6 +1087,8 @@ export function simulatePipeline(
     finalMetrics,
     completed,
     hitCycleLimit,
+    haltReason,
+    haltDetail,
     forwardingEnabled,
   };
 }
