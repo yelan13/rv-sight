@@ -1,0 +1,115 @@
+1
+00:00:00,300 --> 00:00:06,145
+Meet RV-Sight—an educational 5-stage pipeline simulator, hazard visualizer,
+
+2
+00:00:06,145 --> 00:00:11,913
+instruction scheduler, and IEEE 1364 VCD waveform viewer for RISC-V RV32I,
+
+3
+00:00:11,913 --> 00:00:15,108
+running 100% client-side in your browser.
+
+4
+00:00:15,259 --> 00:00:18,493
+On this back-to-back ALU and store-word chain,
+
+5
+00:00:18,493 --> 00:00:22,641
+Data Forwarding finishes in eleven cycles with zero stalls—
+
+6
+00:00:22,641 --> 00:00:28,336
+bypassing EX-MEM and MEM-WB operands, including both store-word source registers.
+
+7
+00:00:28,336 --> 00:00:29,672
+Disable Forwarding,
+
+8
+00:00:29,672 --> 00:00:35,226
+and twelve RAW stall bubbles more than double execution to twenty-three cycles,
+
+9
+00:00:35,226 --> 00:00:37,335
+pushing CPI from 1.57 to 3.29.
+
+10
+00:00:37,335 --> 00:00:41,131
+Turn it back on, and every bypass wire lights up live.
+
+11
+00:00:41,282 --> 00:00:42,723
+Even with forwarding,
+
+12
+00:00:42,723 --> 00:00:47,185
+a Load-Use hazard after load-word still forces a one-cycle stall.
+
+13
+00:00:47,185 --> 00:00:51,234
+Clicking Auto-Schedule builds a basic-block dependency DAG,
+
+14
+00:00:51,234 --> 00:00:54,872
+fills both delay slots with independent instructions,
+
+15
+00:00:54,872 --> 00:01:01,050
+and re-simulates both versions to verify final registers and memory match before applying.
+
+16
+00:01:01,050 --> 00:01:05,648
+Stalls drop from two to zero, cycles fall from fifteen to thirteen,
+
+17
+00:01:05,648 --> 00:01:09,218
+and CPI drops from 1.67 to 1.44—13.3 percent faster.
+
+18
+00:01:09,368 --> 00:01:12,797
+RV-Sight models Predict-Not-Taken branch flushes,
+
+19
+00:01:12,797 --> 00:01:17,276
+byte-addressed little-endian memory with unaligned split access,
+
+20
+00:01:17,276 --> 00:01:20,145
+and all 40-of-40 RV32I base instructions.
+
+21
+00:01:20,145 --> 00:01:25,534
+Jump to the end of Fibonacci to inspect seven sequence values in Data Memory,
+
+22
+00:01:25,534 --> 00:01:28,193
+click any cycle column to time-travel,
+
+23
+00:01:28,193 --> 00:01:34,352
+or inspect canonical 32-bit machine code and clean ECALL halts in our RV32I Base preset.
+
+24
+00:01:34,741 --> 00:01:40,825
+Finally, inspect real digital timing in the built-in IEEE 1364 VCD Waveform Viewer—
+
+25
+00:01:40,825 --> 00:01:45,663
+rendered directly from raw VCD output—download traces for GTKWave,
+
+26
+00:01:45,663 --> 00:01:48,449
+or copy a shareable link in one click.
+
+27
+00:01:48,449 --> 00:01:51,894
+Backed by 24 unit tests and 3 end-to-end tests,
+
+28
+00:01:51,894 --> 00:01:56,512
+RV-Sight brings RISC-V pipelines to life right in your browser.
+
+29
+00:01:56,512 --> 00:01:59,005
+Try the live demo on GitHub Pages!
