@@ -7,7 +7,7 @@
 [![Vitest](https://img.shields.io/badge/Vitest-15%2F15_Passing-6E9F18?logo=vitest&logoColor=white)](https://vitest.dev/)
 [![Zero Backend](https://img.shields.io/badge/Deployment-100%25_Client--Side-10B981)](#deployment)
 
-> **Live Demo:** `[Insert your Vercel / GitHub Pages URL here]`  
+> **Live Demo:** https://yelan13.github.io/rv-sight/  
 > **Demo Video:** `[Insert your YouTube / Vimeo link here]`  
 > **Hackathon Track:** GenHacks — *AI, Agentic Systems, Cybersecurity, and Dev Tools*
 
