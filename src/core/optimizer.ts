@@ -63,7 +63,11 @@ function isDisjointStaticMemory(
       }
     }
   }
-  return ((a.imm & ~3) | 0) !== ((b.imm & ~3) | 0);
+  const aStart = a.imm | 0;
+  const aEnd = aStart + (a.memWidth || 4);
+  const bStart = b.imm | 0;
+  const bEnd = bStart + (b.memWidth || 4);
+  return aEnd <= bStart || bEnd <= aStart;
 }
 
 function readsReg(inst: ParsedInstruction, reg: number): boolean {

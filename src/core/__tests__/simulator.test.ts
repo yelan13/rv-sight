@@ -345,4 +345,117 @@ describe('RV32I 5-Stage Pipeline Simulator', () => {
     expect(ebreakTrace.finalRegisters[1]).toBe(7);
     expect(ebreakTrace.finalRegisters[2]).toBe(0);
   });
+
+  it('supports byte-addressed little-endian LB/LH/LBU/LHU sign/zero extension and partial SB/SH writes', () => {
+    const asm = assemble(`
+      # Initial word MEM[0x00] = 0x11223344 -> bytes [0]=0x44, [1]=0x33, [2]=0x22, [3]=0x11
+      ADDI x1, x0, 0xAA      # 0xAA = -86 signed, 170 unsigned
+      SB   x1, 1(x0)         # Overwrite ONLY byte 1 -> MEM[0x00] = 0x1122AA44
+      LB   x2, 1(x0)         # Sign-extend 0xAA -> -86
+      LBU  x3, 1(x0)         # Zero-extend 0xAA -> 170
+      LUI  x4, 0x0000C       # 0x0000C000
+      ADDI x4, x4, -0x111    # 0x0000BEEF (48879) -> low 16 bits = 0xBEEF (-16657 signed)
+      SH   x4, 2(x0)         # Overwrite ONLY bytes 2..3 -> MEM[0x00] = 0xBEEFAA44
+      LH   x5, 2(x0)         # Sign-extend 0xBEEF -> -16657
+      LHU  x6, 2(x0)         # Zero-extend 0xBEEF -> 48879
+      LW   x7, 0(x0)         # Reconstructed 32-bit word = 0xBEEFAA44 (-1091589564)
+    `);
+    expect(asm.success).toBe(true);
+
+    const fwdOn = simulatePipeline(asm.instructions, {
+      forwardingEnabled: true,
+      initialMemory: { 0: 0x11223344 },
+    });
+    const fwdOff = simulatePipeline(asm.instructions, {
+      forwardingEnabled: false,
+      initialMemory: { 0: 0x11223344 },
+    });
+
+    expect(fwdOn.completed).toBe(true);
+    expect(fwdOn.finalRegisters).toEqual(fwdOff.finalRegisters);
+    expect(fwdOn.finalMemory).toEqual(fwdOff.finalMemory);
+
+    expect(fwdOn.finalRegisters[2]).toBe(-86);
+    expect(fwdOn.finalRegisters[3]).toBe(170);
+    expect(fwdOn.finalRegisters[5]).toBe(-16657);
+    expect(fwdOn.finalRegisters[6]).toBe(48879);
+    expect(fwdOn.finalRegisters[7]).toBe(0xbeeFAA44 | 0);
+    expect(fwdOn.finalMemory[0]).toBe(0xbeefaa44 | 0);
+  });
+
+  it('handles unaligned cross-word split accesses (SH at 0x03 and LW/SW wrap-around at 0xFFFFFFFE)', () => {
+    const asm = assemble(`
+      # Case 1: SH at byte address 0x03 spans word 0x00 (byte 3) and word 0x04 (byte 0)
+      LUI  x1, 0x0000D       # 0x0000D000
+      ADDI x1, x1, -0x502    # 0x0000CAFE -> low byte 0xFE at [0x03], high byte 0xCA at [0x04]
+      SH   x1, 3(x0)
+      LHU  x2, 3(x0)         # Read back 0xCAFE across word boundary
+      LH   x3, 3(x0)         # Sign-extended 0xFFFFCAFE = -13570
+      LBU  x4, 3(x0)         # Byte 0x03 = 0xFE (254)
+      LBU  x5, 4(x0)         # Byte 0x04 = 0xCA (202)
+
+      # Case 2: Unaligned LW wrapping around 0xFFFFFFFE via >>> 0
+      # Store 0x1234 at 0xFFFFFFFE..0xFFFFFFFF and 0x5678 at 0x00000000..0x00000001
+      LUI  x6, 0x00001
+      ADDI x6, x6, 0x234     # x6 = 0x00001234
+      SH   x6, -2(x0)        # Writes byte 0xFFFFFFFE=0x34, 0xFFFFFFFF=0x12
+      LUI  x7, 0x00005
+      ADDI x7, x7, 0x678     # x7 = 0x00005678
+      SH   x7, 0(x0)         # Writes byte 0x00000000=0x78, 0x00000001=0x56
+      LW   x8, -2(x0)        # Reads [0xFFFFFFFE, 0xFFFFFFFF, 0x00000000, 0x00000001] = 0x56781234
+    `);
+    expect(asm.success).toBe(true);
+
+    const fwdOn = simulatePipeline(asm.instructions, { forwardingEnabled: true });
+    const fwdOff = simulatePipeline(asm.instructions, { forwardingEnabled: false });
+
+    expect(fwdOn.completed).toBe(true);
+    expect(fwdOn.finalRegisters).toEqual(fwdOff.finalRegisters);
+    expect(fwdOn.finalMemory).toEqual(fwdOff.finalMemory);
+
+    expect(fwdOn.finalRegisters[2]).toBe(0xcafe);
+    expect(fwdOn.finalRegisters[3]).toBe((0xffffcafe | 0));
+    expect(fwdOn.finalRegisters[4]).toBe(0xfe);
+    expect(fwdOn.finalRegisters[5]).toBe(0xca);
+    expect(fwdOn.finalRegisters[8]).toBe(0x56781234);
+    // Word 0xFFFFFFFC (4294967292) holds [0x00, 0x00, 0x34, 0x12] = 0x12340000
+    expect(fwdOn.finalMemory[0xfffffffc]).toBe(0x12340000);
+    // Word 0x00000000 holds [0x78, 0x56, 0x00, 0xFE] = 0xFE005678
+    expect(fwdOn.finalMemory[0]).toBe(0xfe005678 | 0);
+    // Word 0x00000004 holds [0xCA, 0x00, 0x00, 0x00] = 0x000000CA
+    expect(fwdOn.finalMemory[4]).toBe(0x000000ca);
+  });
+
+  it('enforces Load-Use 1-cycle stall for LB and LH just like LW, and forwards SB/SH operands', () => {
+    const asm = assemble(`
+      LB   x1, 0(x0)         # Loads -1 (0xFF)
+      ADD  x2, x1, x1        # Load-Use stall #1 on LB -> x2 = -2
+      LH   x3, 2(x0)         # Loads 0x0102 (258)
+      ADD  x4, x3, x2        # Load-Use stall #2 on LH -> x4 = 256
+      SB   x4, 8(x0)         # EX->EX forward x4 (low byte 0x00)
+      SH   x3, 10(x0)        # Store 0x0102 at bytes 10..11
+    `);
+    expect(asm.success).toBe(true);
+
+    const initMem = { 0: 0x010200ff };
+    const fwdOn = simulatePipeline(asm.instructions, {
+      forwardingEnabled: true,
+      initialMemory: initMem,
+    });
+    const fwdOff = simulatePipeline(asm.instructions, {
+      forwardingEnabled: false,
+      initialMemory: initMem,
+    });
+
+    expect(fwdOn.completed).toBe(true);
+    expect(fwdOn.finalMetrics.stallCycles).toBe(2); // Exactly 1 for LB + 1 for LH
+    expect(fwdOff.finalMetrics.stallCycles).toBeGreaterThan(2);
+    expect(fwdOn.finalRegisters).toEqual(fwdOff.finalRegisters);
+    expect(fwdOn.finalMemory).toEqual(fwdOff.finalMemory);
+    expect(fwdOn.finalRegisters[1]).toBe(-1);
+    expect(fwdOn.finalRegisters[2]).toBe(-2);
+    expect(fwdOn.finalRegisters[3]).toBe(0x0102);
+    expect(fwdOn.finalRegisters[4]).toBe(256);
+    expect(fwdOn.finalMemory[8]).toBe(0x01020000);
+  });
 });

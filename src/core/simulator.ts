@@ -100,8 +100,76 @@ function emptyMemWb(status: SlotStatus = 'EMPTY'): MemWbLatch {
   };
 }
 
-function normalizeWordAddress(addr: number): number {
-  return (addr & ~3) | 0;
+function alignWordBase(byteAddr: number): number {
+  return ((byteAddr >>> 0) & ~3) >>> 0;
+}
+
+function readByte(byteMem: Map<number, number>, byteAddr: number): number {
+  return byteMem.get(byteAddr >>> 0) ?? 0;
+}
+
+function writeByte(
+  byteMem: Map<number, number>,
+  touchedWords: Set<number>,
+  byteAddr: number,
+  byteVal: number,
+): number {
+  const uAddr = byteAddr >>> 0;
+  byteMem.set(uAddr, byteVal & 0xff);
+  const wordBase = alignWordBase(uAddr);
+  touchedWords.add(wordBase);
+  return wordBase;
+}
+
+function readMemory(
+  byteMem: Map<number, number>,
+  byteAddr: number,
+  width: 1 | 2 | 4,
+  signed: boolean,
+): number {
+  const b0 = readByte(byteMem, byteAddr);
+  if (width === 1) {
+    return signed ? (b0 << 24) >> 24 : b0 & 0xff;
+  }
+  const b1 = readByte(byteMem, (byteAddr + 1) >>> 0);
+  if (width === 2) {
+    const u16 = b0 | (b1 << 8);
+    return signed ? (u16 << 16) >> 16 : u16 & 0xffff;
+  }
+  const b2 = readByte(byteMem, (byteAddr + 2) >>> 0);
+  const b3 = readByte(byteMem, (byteAddr + 3) >>> 0);
+  return (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)) | 0;
+}
+
+function writeMemory(
+  byteMem: Map<number, number>,
+  touchedWords: Set<number>,
+  byteAddr: number,
+  width: 1 | 2 | 4,
+  value: number,
+): number[] {
+  const changedWords = new Set<number>();
+  for (let i = 0; i < width; i++) {
+    const wb = writeByte(
+      byteMem,
+      touchedWords,
+      (byteAddr + i) >>> 0,
+      (value >>> (i * 8)) & 0xff,
+    );
+    changedWords.add(wb);
+  }
+  return Array.from(changedWords);
+}
+
+function snapshotWordMemory(
+  byteMem: Map<number, number>,
+  touchedWords: Set<number>,
+): Record<number, number> {
+  const out: Record<number, number> = {};
+  for (const wordAddr of touchedWords) {
+    out[wordAddr] = readMemory(byteMem, wordAddr, 4, true);
+  }
+  return out;
 }
 
 function executeAluAndBranch(
@@ -295,12 +363,13 @@ export function simulatePipeline(
     }
   }
 
-  // Word-addressed data memory keyed by 4-byte aligned byte address
-  const memory: Record<number, number> = {};
+  // Byte-addressed little-endian sparse data memory (32-bit unsigned byte address -> uint8)
+  const byteMemory = new Map<number, number>();
+  const touchedWordAddrs = new Set<number>();
   if (config.initialMemory) {
     for (const [addrStr, val] of Object.entries(config.initialMemory)) {
-      const addr = normalizeWordAddress(Number.parseInt(addrStr, 10));
-      memory[addr] = val | 0;
+      const baseAddr = alignWordBase(Number.parseInt(addrStr, 10));
+      writeMemory(byteMemory, touchedWordAddrs, baseAddr, 4, val | 0);
     }
   }
 
@@ -386,18 +455,28 @@ export function simulatePipeline(
 
     if (exMem.valid && exMem.inst) {
       const memInst = exMem.inst;
-      const wordAddr = normalizeWordAddress(exMem.aluResult);
+      const byteAddr = exMem.aluResult >>> 0;
       let memData = 0;
       let writeValue = exMem.aluResult | 0;
 
-      if (memInst.memRead) {
-        memData = (memory[wordAddr] ?? 0) | 0;
+      if (memInst.memRead && memInst.memWidth !== 0) {
+        memData = readMemory(byteMemory, byteAddr, memInst.memWidth, memInst.memSigned);
         writeValue = memData;
-        memDetail = `Read [${formatHex32(wordAddr)}] = ${memData}`;
-      } else if (memInst.memWrite) {
-        memory[wordAddr] = exMem.storeData | 0;
-        changedMemoryAddresses.push(wordAddr);
-        memDetail = `Write [${formatHex32(wordAddr)}] <- ${exMem.storeData | 0}`;
+        memDetail = `Read${memInst.memWidth}B [${formatHex32(byteAddr)}] = ${memData}`;
+      } else if (memInst.memWrite && memInst.memWidth !== 0) {
+        const affectedWords = writeMemory(
+          byteMemory,
+          touchedWordAddrs,
+          byteAddr,
+          memInst.memWidth,
+          exMem.storeData | 0,
+        );
+        changedMemoryAddresses.push(...affectedWords);
+        const mask =
+          memInst.memWidth === 1 ? 0xff : memInst.memWidth === 2 ? 0xffff : 0xffffffff;
+        const writtenVal =
+          memInst.memWidth === 4 ? (exMem.storeData | 0) : (exMem.storeData & mask) >>> 0;
+        memDetail = `Write${memInst.memWidth}B [${formatHex32(byteAddr)}] <- ${writtenVal}`;
       } else if (memInst.isSystemHalt) {
         memDetail = `Drain (${memInst.opcode})`;
       } else {
@@ -1048,7 +1127,7 @@ export function simulatePipeline(
       haltReason,
       registers: [...regs],
       changedRegisters,
-      memory: { ...memory },
+      memory: snapshotWordMemory(byteMemory, touchedWordAddrs),
       changedMemoryAddresses,
       metrics,
     });
@@ -1083,7 +1162,7 @@ export function simulatePipeline(
     timeline,
     allHazards,
     finalRegisters: [...regs],
-    finalMemory: { ...memory },
+    finalMemory: snapshotWordMemory(byteMemory, touchedWordAddrs),
     finalMetrics,
     completed,
     hitCycleLimit,
