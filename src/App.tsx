@@ -128,7 +128,7 @@ export function App() {
   // Real two-pass RV32I assembly
   const assembly = useMemo(() => assemble(code), [code]);
 
-  // Real cycle-accurate 5-stage pipeline simulation
+  // Educational 5-stage pipeline simulation (static predict-not-taken, no caches)
   const trace = useMemo(() => {
     if (!assembly.success || assembly.instructions.length === 0) {
       return EMPTY_TRACE;

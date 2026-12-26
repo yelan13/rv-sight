@@ -4,7 +4,7 @@
 
 [![Built with Vite](https://img.shields.io/badge/Vite-8.x-646CFF?logo=vite&logoColor=white)](https://vite.dev/)
 [![React + TypeScript](https://img.shields.io/badge/React_19-TypeScript-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Vitest](https://img.shields.io/badge/Vitest-23%2F23_Passing-6E9F18?logo=vitest&logoColor=white)](https://vitest.dev/)
+[![Vitest](https://img.shields.io/badge/Vitest-24%2F24_Passing-6E9F18?logo=vitest&logoColor=white)](https://vitest.dev/)
 [![Playwright E2E](https://img.shields.io/badge/Playwright-3%2F3_E2E-2EAD33?logo=playwright&logoColor=white)](https://playwright.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -112,13 +112,13 @@ npm run dev
 # Run static linting (oxlint)
 npm run lint
 
-# Run Vitest unit test suite (23 tests)
+# Run Vitest unit test suite (24 tests)
 npm test
 
 # Type-check and build production bundle into dist/
 npm run build
 
-# Run Playwright E2E tests against built preview (requires Chrome)
+# Build and run Playwright E2E tests against preview (requires Chrome)
 npm run test:e2e
 ```
 

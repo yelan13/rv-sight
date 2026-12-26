@@ -220,7 +220,7 @@ function formatInstructionLine(inst: ParsedInstruction, indent: string): string 
  * Basic-block DAG instruction scheduler (optimizer) for RV32I pipelines.
  * Reorders independent instructions within each basic block to fill Load-Use
  * and RAW hazard delay slots, then runs the real simulator on both programs
- * to verify 100% architectural equivalence (registers + data memory) and
+ * to verify final register (x0-x31) and data memory equivalence and
  * measure exact before/after CPI improvement.
  */
 export function optimizeAssembly(

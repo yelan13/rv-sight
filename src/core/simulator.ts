@@ -333,7 +333,8 @@ function makeSlot(
 }
 
 /**
- * Cycle-accurate 5-stage RV32I pipeline simulator (IF -> ID -> EX -> MEM -> WB).
+ * Educational 5-stage RV32I pipeline model (IF -> ID -> EX -> MEM -> WB;
+ * no caches, static predict-not-taken branch resolution in EX).
  *
  * Key hardware guarantees:
  * - Split-cycle register file: WB writes in the first half of the cycle before ID reads.

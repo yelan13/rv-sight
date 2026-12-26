@@ -62,6 +62,6 @@ test.describe('RV-Sight End-to-End Verification', () => {
     await expect(hexColumn).toContainText('0x123450B7'); // LUI x1, 0x12345
     await expect(hexColumn).toContainText('0x00001117'); // AUIPC x2, 0x1
     await expect(hexColumn).toContainText('0x00000073'); // ECALL
-    await expect(hexColumn).toContainText('0x00008067'); // JALR x0, 0(ra)
+    await expect(hexColumn).toContainText('0x000E0067'); // JALR x0, 0(t3)
   });
 });

@@ -104,7 +104,7 @@ SLTU  x6, x4, x5  # unsigned: 0
 SLTIU x7, x5, -1  # unsigned: 1
 SLLI  x8, x5, 2   # 170 << 2 = 680
 SRAI  x9, x4, 1   # -86 >> 1 = -43
-JAL   ra, helper  # call helper
+JAL   t3, helper  # call (link t3)
 FENCE             # sync barrier
 ECALL             # clean halt!
 ADDI  x31, x0, 99 # flushed
@@ -112,6 +112,6 @@ helper:
   ADDI x10, x5, 30 # x10 = 200
   SH   x10, 2(x0)  # bytes 2..3
   LHU  x11, 2(x0)  # load 200
-  JALR x0, 0(ra)   # return (LSB=0)`,
+  JALR x0, 0(t3)   # return (LSB=0)`,
   },
 ];

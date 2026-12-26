@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assemble } from '../assembler';
+import { optimizeAssembly } from '../optimizer';
 import { simulatePipeline } from '../simulator';
 import { PRESET_PROGRAMS } from '../../presets/programs';
 
@@ -21,11 +22,11 @@ describe('RV32I 5-Stage Pipeline Simulator', () => {
       expect(withFwd.completed).toBe(true);
       expect(withoutFwd.completed).toBe(true);
 
-      // Forwarding MUST strictly reduce stall cycles on all 4 presets
+      // Forwarding MUST strictly reduce stall cycles across all built-in presets
       expect(withFwd.finalMetrics.stallCycles).toBeLessThan(withoutFwd.finalMetrics.stallCycles);
       expect(withFwd.finalMetrics.cycle).toBeLessThan(withoutFwd.finalMetrics.cycle);
 
-      // Final architectural state (all 32 registers + full data memory) MUST be 100% identical
+      // Final architectural state (all 32 registers + full data memory) MUST match identically
       expect(withFwd.finalRegisters).toEqual(withoutFwd.finalRegisters);
       expect(withFwd.finalMemory).toEqual(withoutFwd.finalMemory);
 
@@ -457,5 +458,96 @@ describe('RV32I 5-Stage Pipeline Simulator', () => {
     expect(fwdOn.finalRegisters[3]).toBe(0x0102);
     expect(fwdOn.finalRegisters[4]).toBe(256);
     expect(fwdOn.finalMemory[8]).toBe(0x01020000);
+  });
+
+  it('matches every published benchmark number in the README preset table', () => {
+    const getPreset = (id: string) => {
+      const preset = PRESET_PROGRAMS.find((p) => p.id === id);
+      if (!preset) throw new Error(`Missing preset ${id}`);
+      return preset;
+    };
+
+    // 1. Load-Use Hazard (Forwarding ON original vs Auto-Scheduled)
+    const loadUse = getPreset('load-use');
+    const loadUseOpt = optimizeAssembly(loadUse.code, {
+      forwardingEnabled: true,
+      initialMemory: loadUse.initialMemory,
+    });
+    expect(loadUseOpt.before).toMatchObject({
+      cycle: 15,
+      instructionsRetired: 9,
+      stallCycles: 2,
+      squashedInstructions: 0,
+    });
+    expect(loadUseOpt.after).toMatchObject({
+      cycle: 13,
+      instructionsRetired: 9,
+      stallCycles: 0,
+      squashedInstructions: 0,
+    });
+    expect(loadUseOpt.speedupPercent).toBe(13.3);
+
+    // 2. EX-EX Forwarding (OFF vs ON)
+    const exFwd = getPreset('ex-forwarding');
+    const exOff = simulatePipeline(assemble(exFwd.code).instructions, { forwardingEnabled: false });
+    const exOn = simulatePipeline(assemble(exFwd.code).instructions, { forwardingEnabled: true });
+    expect(exOff.finalMetrics).toMatchObject({
+      cycle: 23,
+      instructionsRetired: 7,
+      stallCycles: 12,
+      squashedInstructions: 0,
+    });
+    expect(exOn.finalMetrics).toMatchObject({
+      cycle: 11,
+      instructionsRetired: 7,
+      stallCycles: 0,
+      squashedInstructions: 0,
+    });
+
+    // 3. Loop & Branch Flush
+    const branchFlush = getPreset('branch-flush');
+    const bfOn = simulatePipeline(assemble(branchFlush.code).instructions, {
+      forwardingEnabled: true,
+    });
+    expect(bfOn.finalMetrics).toMatchObject({
+      cycle: 27,
+      instructionsRetired: 17,
+      stallCycles: 0,
+      squashedInstructions: 6,
+    });
+
+    // 4. Fibonacci
+    const fib = getPreset('fibonacci');
+    const fibOn = simulatePipeline(assemble(fib.code).instructions, { forwardingEnabled: true });
+    expect(fibOn.finalMetrics).toMatchObject({
+      cycle: 70,
+      instructionsRetired: 54,
+      stallCycles: 0,
+      squashedInstructions: 6,
+    });
+
+    // 5. RV32I Base ISA (Forwarding ON vs OFF, plus x1 LUI result preserved via t3 link reg)
+    const rvBase = getPreset('rv32i-base');
+    const rvOn = simulatePipeline(assemble(rvBase.code).instructions, { forwardingEnabled: true });
+    const rvOff = simulatePipeline(assemble(rvBase.code).instructions, {
+      forwardingEnabled: false,
+    });
+    expect(rvOn.haltReason).toBe('ECALL');
+    expect(rvOn.finalMetrics).toMatchObject({
+      cycle: 26,
+      instructionsRetired: 17,
+      stallCycles: 1,
+      squashedInstructions: 4,
+    });
+    expect(rvOff.finalMetrics).toMatchObject({
+      cycle: 31,
+      instructionsRetired: 17,
+      stallCycles: 6,
+      squashedInstructions: 4,
+    });
+    expect(rvOn.finalRegisters[1]).toBe(0x12345000); // LUI x1 preserved (JAL uses t3/x28)
+    expect(rvOn.finalRegisters[28]).toBe(11 * 4); // t3 return link address
+    expect(rvOn.finalRegisters[11]).toBe(200); // LHU result from helper
+    expect(rvOn.finalRegisters[31]).toBe(0); // Flushed instruction after ECALL
   });
 });

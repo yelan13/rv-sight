@@ -31,5 +31,8 @@ jobs:
       - name: Build production bundle
         run: npm run build
 
+      # playwright.config.ts uses channel: 'chrome', relying on Google Chrome preinstalled
+      # on GitHub's ubuntu-latest runner (avoids downloading large browser binaries in CI).
+      # If running on a runner without Chrome, run `npx playwright install chromium` instead.
       - name: E2E tests (Playwright via preinstalled Chrome)
-        run: npm run test:e2e
+        run: npx playwright test
