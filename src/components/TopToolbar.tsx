@@ -13,7 +13,7 @@ import {
   SkipForward,
   Zap,
 } from 'lucide-react';
-import type { CycleSnapshot, PresetProgram, SimulationMetrics } from '../types/rv32i';
+import type { CycleSnapshot, HaltReason, PresetProgram, SimulationMetrics } from '../types/rv32i';
 
 interface TopToolbarProps {
   presets: PresetProgram[];
@@ -42,6 +42,7 @@ interface TopToolbarProps {
   shareCopied: boolean;
   hasErrors: boolean;
   hitCycleLimit: boolean;
+  haltReason: HaltReason | null;
   isOptimizedApplied: boolean;
 }
 
@@ -74,6 +75,7 @@ export function TopToolbar({
   shareCopied,
   hasErrors,
   hitCycleLimit,
+  haltReason,
   isOptimizedApplied,
 }: TopToolbarProps) {
   const currentCycle = currentSnapshot?.cycle ?? 0;
@@ -96,17 +98,17 @@ export function TopToolbar({
       {/* Row 1: Brand + Presets + Forwarding Toggle + Waveform + VCD Export + Share */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/70 px-3 py-2">
         {/* Brand */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <div className="flex items-center gap-2">
             <div className="flex h-7 w-7 items-center justify-center rounded-md bg-sky-500/15 text-sky-400 ring-1 ring-sky-400/30">
               <Cpu className="h-4 w-4" />
             </div>
-            <div className="flex items-baseline gap-2">
+            <div className="flex items-baseline gap-1.5">
               <h1 className="text-[15px] font-bold tracking-tight text-slate-100">
                 RV-Sight
               </h1>
               <span className="font-mono-code rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-sky-400">
-                RV32I 5-STAGE
+                RV32I
               </span>
             </div>
           </div>
@@ -124,7 +126,7 @@ export function TopToolbar({
                   type="button"
                   onClick={() => onSelectPreset(preset.id)}
                   title={preset.description}
-                  className={`cursor-pointer rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+                  className={`cursor-pointer rounded-md px-2 py-1 text-[11.5px] font-medium transition-colors ${
                     active
                       ? 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/40'
                       : 'text-slate-400 hover:bg-slate-800/80 hover:text-slate-200'
@@ -337,6 +339,15 @@ export function TopToolbar({
           />
           {squashedTotal > 0 && (
             <KpiPill label="Flushed" value={`${squashedTotal} ops`} tone="red" />
+          )}
+          {haltReason && (
+            <span
+              id="badge-halt-reason"
+              title={`Simulation halted cleanly via ${haltReason}`}
+              className="font-mono-code rounded-md bg-amber-500/15 px-2 py-1 text-[10.5px] font-semibold text-amber-300 ring-1 ring-amber-500/40"
+            >
+              HALT: {haltReason}
+            </span>
           )}
           {hitCycleLimit && (
             <span

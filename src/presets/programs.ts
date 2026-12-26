@@ -85,4 +85,33 @@ fib_loop:
   BNE  x4, x0, fib_loop
 LW   x6, 24(x0)   # x6 = F(7)=13`,
   },
+  {
+    id: 'rv32i-base',
+    name: 'RV32I Base ISA',
+    badge: '40/40 ISA',
+    description:
+      'Showcases U-type (LUI/AUIPC), sub-word little-endian memory (SB/SH/LB/LBU/LHU), unsigned compare/shifts, subroutine return via JALR, FENCE, and ECALL halt.',
+    recommendedForwarding: true,
+    code: `# 40/40 RV32I Base ISA Showcase
+# U/J/I/S/B, Byte Mem, JALR, ECALL
+LUI   x1, 0x12345 # 0x12345000
+AUIPC x2, 0x00001 # PC + 0x1000
+ADDI  x3, x0, 0xAA # -86 / 170
+SB    x3, 1(x0)   # MEM[0] byte 1
+LB    x4, 1(x0)   # sign-ext: -86
+LBU   x5, 1(x0)   # zero-ext: 170
+SLTU  x6, x4, x5  # unsigned: 0
+SLTIU x7, x5, -1  # unsigned: 1
+SLLI  x8, x5, 2   # 170 << 2 = 680
+SRAI  x9, x4, 1   # -86 >> 1 = -43
+JAL   ra, helper  # call helper
+FENCE             # sync barrier
+ECALL             # clean halt!
+ADDI  x31, x0, 99 # flushed
+helper:
+  ADDI x10, x5, 30 # x10 = 200
+  SH   x10, 2(x0)  # bytes 2..3
+  LHU  x11, 2(x0)  # load 200
+  JALR x0, 0(ra)   # return (LSB=0)`,
+  },
 ];

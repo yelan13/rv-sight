@@ -398,6 +398,7 @@ export function App() {
         shareCopied={shareCopied}
         hasErrors={!assembly.success}
         hitCycleLimit={trace.hitCycleLimit}
+        haltReason={trace.haltReason ?? null}
         isOptimizedApplied={originalCodeBeforeOptimize !== null}
       />
 
@@ -413,6 +414,7 @@ export function App() {
             onResetPresetCode={handleResetPresetCode}
             isDirtyFromPreset={isDirtyFromPreset}
             hitCycleLimit={trace.hitCycleLimit}
+            haltReason={trace.haltReason ?? null}
           />
         </div>
 

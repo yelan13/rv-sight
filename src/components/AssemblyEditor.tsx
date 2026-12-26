@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Binary, CheckCircle2, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Binary, BookOpen, CheckCircle2, RotateCcw } from 'lucide-react';
 import type {
   AssemblyResult,
   CycleSnapshot,
+  HaltReason,
   ParsedInstruction,
   PipelineStage,
 } from '../types/rv32i';
@@ -15,7 +16,16 @@ interface AssemblyEditorProps {
   onResetPresetCode: () => void;
   isDirtyFromPreset: boolean;
   hitCycleLimit: boolean;
+  haltReason: HaltReason | null;
 }
+
+const ISA_GROUPS: Array<{ group: string; ops: string }> = [
+  { group: 'U / J', ops: 'LUI, AUIPC, JAL, JALR' },
+  { group: 'Branch', ops: 'BEQ, BNE, BLT, BGE, BLTU, BGEU' },
+  { group: 'Load / Store', ops: 'LB, LH, LW, LBU, LHU, SB, SH, SW' },
+  { group: 'ALU / Shift', ops: 'ADD, SUB, SLL, SLT, SLTU, XOR, SRL, SRA, OR, AND, ADDI, SLTI, SLTIU, XORI, ORI, ANDI, SLLI, SRLI, SRAI' },
+  { group: 'System / Pseudo', ops: 'FENCE, ECALL, EBREAK, NOP' },
+];
 
 interface LineStageTag {
   label: string;
@@ -56,8 +66,10 @@ export function AssemblyEditor({
   onResetPresetCode,
   isDirtyFromPreset,
   hitCycleLimit,
+  haltReason,
 }: AssemblyEditorProps) {
   const [showMachineCode, setShowMachineCode] = useState(false);
+  const [showIsaRef, setShowIsaRef] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const gutterRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
@@ -141,6 +153,21 @@ export function AssemblyEditor({
 
         <div className="flex items-center gap-1.5">
           <button
+            id="btn-toggle-isa"
+            type="button"
+            onClick={() => setShowIsaRef((prev) => !prev)}
+            title="Show supported 40/40 RV32I base opcodes"
+            className={`flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+              showIsaRef
+                ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <BookOpen className="h-3 w-3" />
+            <span>ISA</span>
+          </button>
+
+          <button
             id="btn-toggle-hex"
             type="button"
             onClick={() => setShowMachineCode((prev) => !prev)}
@@ -169,6 +196,24 @@ export function AssemblyEditor({
           )}
         </div>
       </div>
+
+      {/* Optional Compact 40/40 RV32I ISA Reference Drawer */}
+      {showIsaRef && (
+        <div
+          id="isa-reference-drawer"
+          className="flex-none space-y-1 border-b border-slate-800/80 bg-[#0a0f18] px-3 py-2 text-[10px]"
+        >
+          <div className="font-mono-code font-bold text-emerald-300">
+            40/40 RV32I Base ISA + NOP (excl. FENCE.I, Zicsr, extensions)
+          </div>
+          {ISA_GROUPS.map((item) => (
+            <div key={item.group} className="leading-snug text-slate-400">
+              <span className="font-semibold text-slate-300">{item.group}: </span>
+              <span className="font-mono-code text-slate-400">{item.ops}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Synchronized Editor Body */}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -303,6 +348,14 @@ export function AssemblyEditor({
               <AlertTriangle className="h-3.5 w-3.5 flex-none" />
               <span>Stopped at 500-cycle cap (possible infinite loop)</span>
             </span>
+          </div>
+        ) : haltReason ? (
+          <div className="flex items-center justify-between bg-amber-500/10 px-3 py-1.5 text-[10.5px]">
+            <span className="flex items-center gap-1.5 font-semibold text-amber-300">
+              <CheckCircle2 className="h-3.5 w-3.5 flex-none" />
+              <span>Halted cleanly via {haltReason}</span>
+            </span>
+            <span className="font-mono-code text-slate-500">Space · ←/→ · R</span>
           </div>
         ) : (
           <div className="flex items-center justify-between px-3 py-1.5 text-[10.5px]">
