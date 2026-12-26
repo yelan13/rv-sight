@@ -13,6 +13,11 @@ Interactive educational 5-stage RISC-V (RV32I) pipeline simulator, hazard visual
 ## Track
 **AI, Agentic Systems, Cybersecurity, and Dev Tools** *(Dev Tools)*
 
+## Links
+- **Live Demo:** https://yelan13.github.io/rv-sight/
+- **GitHub Repository:** https://github.com/yelan13/rv-sight
+- **Demo Video:** *(Add YouTube/Vimeo link with embedding enabled after upload)*
+
 ---
 
 ## Inspiration
@@ -25,12 +30,12 @@ We built **RV-Sight** to bridge that gap: a zero-install, browser-native develop
 
 ## What it does
 
-**RV-Sight** is a 100% client-side RISC-V (RV32I) pipeline analysis and optimization IDE:
+**RV-Sight** is a 100% client-side RISC-V (RV32I) pipeline analysis and optimization IDE shipped with **5 built-in presets** (`Load-Use Hazard`, `EX-EX Forwarding`, `Loop & Branch Flush`, `Fibonacci`, and `RV32I Base ISA`):
 
 1. **Two-Pass RV32I Assembler (40/40 Base ISA + NOP)**: Write or edit RISC-V assembly using `x0`–`x31` or standard ABI aliases (`zero`, `ra`, `sp`, `t0`–`t6`, `a0`–`a7`), labels, comments, and all **40/40 RV32I base** instructions (excluding `FENCE.I`, Zicsr, and extensions) plus `NOP`. Toggle `ISA` for a quick opcode sheet, toggle `HEX` to inspect canonical 32-bit RV32I machine words, or read line-numbered English syntax diagnostics.
 2. **Educational 5-Stage Pipeline Datapath & Time-Travel Timeline**: Watch every instruction advance through `IF → ID → EX → MEM → WB` (no caches, static predict-not-taken branch resolution in EX) on an animated SVG datapath diagram and synchronized space-time Gantt chart. Toggle **Forwarding (`ON` / `OFF`)** live to see `EX/MEM → EX` and `MEM/WB → EX` bypass wires activate—or see how disabling forwarding injects RAW stall bubbles and drives up CPI (on our `EX-EX Forwarding` preset, turning forwarding ON cuts execution from **23 cycles / 12 stalls / CPI 3.29** down to **11 cycles / 0 stalls / CPI 1.57**—a **52% cycle reduction** with identical final state).
-3. **Byte-Addressed Little-Endian Memory & Structured Hazard Inspector**: Models a sparse byte-addressed little-endian 32-bit address space supporting `LB`/`LH`/`LBU`/`LHU`/`SB`/`SH`/`LW`/`SW` and transparent split access for unaligned accesses. Every detected hazard (`Load-Use Stall`, `RAW Stall`, `Control Flush`, `Data Forwarding`, and `ECALL`/`EBREAK` halt) is explained in plain English using a **Cause → Action → Tip** breakdown.
-4. **One-Click DAG Instruction Scheduler (`Auto-Schedule / Optimize`)**: Analyzes RAW, WAR, WAW, and byte-interval memory-alias dependencies within each basic block and reorders independent instructions into hazard delay slots. On our `Load-Use Hazard` preset, a single click eliminates both Load-Use stalls (**`15 → 13 cycles`**, **`2 → 0 stalls`**, **`CPI 1.67 → 1.44`**, **13.3% faster**), runs an automated final-state equivalence check across all 32 registers and data memory before displaying **`Equivalence Verified`**, and lets you `Apply` or `Revert` in one click.
+3. **Byte-Addressed Little-Endian Memory & Structured Hazard Inspector**: Models a sparse byte-addressed little-endian 32-bit address space supporting `LB`/`LH`/`LBU`/`LHU`/`SB`/`SH`/`LW`/`SW` and transparent **unaligned split access** (including cross-word boundaries and 32-bit unsigned wrap-around). Every detected hazard (`Load-Use Stall`, `RAW Stall`, `Control Flush`, `Data Forwarding`, and `ECALL`/`EBREAK` halt) is explained in plain English using a **Cause → Action → Tip** breakdown.
+4. **One-Click DAG Instruction Scheduler (`Auto-Schedule / Optimize`)**: Analyzes RAW, WAR, WAW, and byte-interval memory-alias dependencies within each basic block and reorders independent instructions into hazard delay slots. On our `Load-Use Hazard` preset, a single click eliminates both Load-Use stalls (**`15 → 13 cycles`**, **`2 → 0 stalls`**, **`CPI 1.67 → 1.44`**, **13.3% faster**), re-simulates both versions to verify final registers and memory match before applying (**`Equivalence Verified`**), and lets you `Apply` or `Revert` in one click.
 5. **Built-In IEEE 1364 `.VCD` Waveform Viewer & Shareable Links**: Inspect real digital timing waveforms (`10ns` clock, `pc`, `stall`, `flush`, `fwd_ex_ex`, `fwd_mem_ex`, and 32-bit register buses) directly inside the browser via our GTKWave-style **Waveform Viewer**—parsed live from the exact IEEE 1364-2001 `.vcd` output—or click **`Export .VCD`** to open in **GTKWave**, and click **`Share`** to copy a zero-backend URL encoding your assembly code and forwarding config.
 
 ---
