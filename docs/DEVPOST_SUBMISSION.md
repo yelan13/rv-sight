@@ -15,8 +15,8 @@ Interactive educational 5-stage RISC-V (RV32I) pipeline simulator, hazard visual
 
 ## Links
 - **Live Demo:** https://yelan13.github.io/rv-sight/
+- **Demo Video:** https://youtu.be/Vo_XUf790uI
 - **GitHub Repository:** https://github.com/yelan13/rv-sight
-- **Demo Video:** *(Add YouTube/Vimeo link with embedding enabled after upload)*
 
 ---
 

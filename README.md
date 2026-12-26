@@ -9,6 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 > **Live Demo:** https://yelan13.github.io/rv-sight/  
+> **Demo Video:** https://youtu.be/Vo_XUf790uI  
 > **Hackathon Track:** GenHacks — *AI, Agentic Systems, Cybersecurity, and Dev Tools*
 
 ![RV-Sight Dark Engineering IDE](docs/screenshot.png)
