@@ -479,12 +479,14 @@ describe('RV32I 5-Stage Pipeline Simulator', () => {
       stallCycles: 2,
       squashedInstructions: 0,
     });
+    expect(loadUseOpt.before.cpi.toFixed(2)).toBe('1.67');
     expect(loadUseOpt.after).toMatchObject({
       cycle: 13,
       instructionsRetired: 9,
       stallCycles: 0,
       squashedInstructions: 0,
     });
+    expect(loadUseOpt.after.cpi.toFixed(2)).toBe('1.44');
     expect(loadUseOpt.speedupPercent).toBe(13.3);
 
     // 2. EX-EX Forwarding (OFF vs ON)
@@ -497,12 +499,17 @@ describe('RV32I 5-Stage Pipeline Simulator', () => {
       stallCycles: 12,
       squashedInstructions: 0,
     });
+    expect(exOff.finalMetrics.cpi.toFixed(2)).toBe('3.29');
     expect(exOn.finalMetrics).toMatchObject({
       cycle: 11,
       instructionsRetired: 7,
       stallCycles: 0,
       squashedInstructions: 0,
     });
+    expect(exOn.finalMetrics.cpi.toFixed(2)).toBe('1.57');
+    expect(
+      Math.round(((exOff.finalMetrics.cycle - exOn.finalMetrics.cycle) / exOff.finalMetrics.cycle) * 100)
+    ).toBe(52);
 
     // 3. Loop & Branch Flush
     const branchFlush = getPreset('branch-flush');
@@ -515,6 +522,7 @@ describe('RV32I 5-Stage Pipeline Simulator', () => {
       stallCycles: 0,
       squashedInstructions: 6,
     });
+    expect(bfOn.finalMetrics.cpi.toFixed(2)).toBe('1.59');
 
     // 4. Fibonacci
     const fib = getPreset('fibonacci');
@@ -525,6 +533,10 @@ describe('RV32I 5-Stage Pipeline Simulator', () => {
       stallCycles: 0,
       squashedInstructions: 6,
     });
+    expect(fibOn.finalMetrics.cpi.toFixed(2)).toBe('1.30');
+    expect([0, 4, 8, 12, 16, 20, 24].map((addr) => fibOn.finalMemory[addr])).toEqual([
+      1, 1, 2, 3, 5, 8, 13,
+    ]);
 
     // 5. RV32I Base ISA (Forwarding ON vs OFF, plus x1 LUI result preserved via t3 link reg)
     const rvBase = getPreset('rv32i-base');
@@ -539,12 +551,14 @@ describe('RV32I 5-Stage Pipeline Simulator', () => {
       stallCycles: 1,
       squashedInstructions: 4,
     });
+    expect(rvOn.finalMetrics.cpi.toFixed(2)).toBe('1.53');
     expect(rvOff.finalMetrics).toMatchObject({
       cycle: 31,
       instructionsRetired: 17,
       stallCycles: 6,
       squashedInstructions: 4,
     });
+    expect(rvOff.finalMetrics.cpi.toFixed(2)).toBe('1.82');
     expect(rvOn.finalRegisters[1]).toBe(0x12345000); // LUI x1 preserved (JAL uses t3/x28)
     expect(rvOn.finalRegisters[28]).toBe(11 * 4); // t3 return link address
     expect(rvOn.finalRegisters[11]).toBe(200); // LHU result from helper

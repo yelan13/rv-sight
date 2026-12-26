@@ -52,7 +52,7 @@
 
 ## Verified Preset Measurements
 
-All numbers below are produced directly by the simulator and verified in our unit and E2E test suites:
+All numbers below are produced directly by the simulator and verified by our Vitest benchmark test (with key flows also covered by Playwright E2E):
 
 | Preset Program | Configuration | Cycles | Instructions Retired | Stall Cycles | Flushed Ops | Final CPI | Notes |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | --- |
